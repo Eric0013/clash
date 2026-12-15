@@ -1147,6 +1147,10 @@ class GameApp:
         self.bot_timer = 0.0
         self.last_ai_action_text = "觀察中"
         self.match_reward_claimed = False
+        self.chest_opened = False
+        self.chest_reward = 0
+        self.chest_button_rect = pygame.Rect(105, 455, 250, 62)
+        self.chest_back_rect = pygame.Rect(105, 545, 250, 52)
         self.tick = 0
         self._quit_requested = False
 
@@ -1473,7 +1477,7 @@ class GameApp:
         time_str = f"{mins:02d}:{secs:02d}" + (" [2x]" if is_2x else "")
         self.screen.blit(self.font_md.render(time_str, True, (255, 120, 120) if is_2x else (255, 255, 255)), (10, 8))
         self.screen.blit(self.font_xs.render(f"AI: {self.last_ai_action_text}", True, (255, 210, 130)), (120, 12))
-        self.screen.blit(self.font_xs.render("[ESC離開]", True, (175, 180, 195)), (WIDTH - 64, 12))
+        self.screen.blit(self.font_xs.render("對戰中", True, (175, 180, 195)), (WIDTH - 48, 12))
 
         pygame.draw.rect(self.screen, (30, 36, 52), (0, ARENA_BOTTOM, WIDTH, HEIGHT - ARENA_BOTTOM))
         pygame.draw.line(self.screen, (85, 100, 135), (0, ARENA_BOTTOM), (WIDTH, ARENA_BOTTOM), 2)
@@ -1525,9 +1529,60 @@ class GameApp:
             msg = "勝利！(+30 獎盃)" if self.env.winner == 0 else ("AI 獲勝！(-20 獎盃)" if self.env.winner == 1 else "平手！")
             col = (100, 255, 140) if self.env.winner == 0 else (255, 115, 115)
             t1 = self.font_lg.render(msg, True, col)
-            t2 = self.font_md.render("按 [R] 再來一局  |  按 [ESC] 回大廳", True, (255, 255, 255))
-            self.screen.blit(t1, (WIDTH // 2 - t1.get_width() // 2, HEIGHT // 2 - 40))
-            self.screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, HEIGHT // 2 + 12))
+            reward_text = "勝利獎勵：+350 金幣、+30 獎盃" if self.env.winner == 0 else ("參與獎勵：+80 金幣" if self.env.winner == 1 else "平手！")
+            t2 = self.font_sm.render(reward_text, True, (255, 225, 130))
+            self.screen.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 300))
+            self.screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, 350))
+
+            # 結束後只能透過畫面按鈕選擇，不再提示使用 ESC 退出。
+            self.end_replay_rect = pygame.Rect(35, 420, 185, 62)
+            self.end_exit_rect = pygame.Rect(240, 420, 185, 62)
+            for rect, label, color_btn in [
+                (self.end_replay_rect, "再玩一次", (35, 145, 90)),
+                (self.end_exit_rect, "退出", (170, 75, 55)),
+            ]:
+                pygame.draw.rect(self.screen, (12, 18, 32), rect.move(0, 4), border_radius=13)
+                pygame.draw.rect(self.screen, color_btn, rect, border_radius=13)
+                pygame.draw.rect(self.screen, (235, 225, 195), rect, 2, border_radius=13)
+                label_surf = self.font_md.render(label, True, (255, 255, 255))
+                self.screen.blit(label_surf, (rect.centerx - label_surf.get_width() // 2,
+                                               rect.centery - label_surf.get_height() // 2))
+
+    def draw_chest_screen(self):
+        self.draw_royal_bg()
+        self.draw_top_bar()
+        title = self.font_lg.render("勝利寶箱", True, (255, 220, 105))
+        self.screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 105))
+        subtitle = self.font_sm.render("退出對戰後獲得一次免費開箱機會", True, (220, 230, 245))
+        self.screen.blit(subtitle, (WIDTH // 2 - subtitle.get_width() // 2, 150))
+
+        # 寶箱外觀
+        box = pygame.Rect(145, 235, 170, 125)
+        pygame.draw.ellipse(self.screen, (12, 20, 38), (120, 335, 220, 34))
+        pygame.draw.rect(self.screen, (115, 62, 28), (box.x, box.y + 38, box.w, 82), border_radius=12)
+        pygame.draw.rect(self.screen, (190, 112, 42), (box.x, box.y, box.w, 65), border_radius=24)
+        pygame.draw.rect(self.screen, (255, 205, 85), (box.x + 12, box.y + 12, box.w - 24, 18), border_radius=8)
+        pygame.draw.rect(self.screen, (245, 190, 65), (box.centerx - 13, box.y + 48, 26, 42), border_radius=5)
+        pygame.draw.rect(self.screen, (255, 225, 125), box, 3, border_radius=12)
+
+        if not self.chest_opened:
+            prompt = self.font_md.render("點擊下方按鈕開啟寶箱！", True, (255, 245, 205))
+            self.screen.blit(prompt, (WIDTH // 2 - prompt.get_width() // 2, 390))
+            self._draw_menu_button(self.chest_button_rect, "開啟寶箱", (190, 125, 35))
+        else:
+            result = self.font_lg.render(f"+{self.chest_reward} 金幣！", True, (255, 225, 95))
+            self.screen.blit(result, (WIDTH // 2 - result.get_width() // 2, 395))
+            note = self.font_sm.render("金幣已加入帳戶", True, (190, 245, 195))
+            self.screen.blit(note, (WIDTH // 2 - note.get_width() // 2, 435))
+            self._draw_menu_button(self.chest_back_rect, "返回大廳", (45, 115, 175))
+
+    def _draw_menu_button(self, rect, label, color):
+        pygame.draw.rect(self.screen, (10, 18, 32), rect.move(0, 4), border_radius=12)
+        pygame.draw.rect(self.screen, color, rect, border_radius=12)
+        pygame.draw.rect(self.screen, (245, 225, 175), rect, 2, border_radius=12)
+        text_surf = self.font_md.render(label, True, (255, 255, 255))
+        self.screen.blit(text_surf, (rect.centerx - text_surf.get_width() // 2,
+                                     rect.centery - text_surf.get_height() // 2))
 
     async def run_fast_training(self, episodes=50):
         wins = 0
@@ -1597,6 +1652,8 @@ class GameApp:
         self.selected_hand_slot = None
         self.dragging_card = False
         self.match_reward_claimed = False
+        self.chest_opened = False
+        self.chest_reward = 0
 
     def _describe_action(self, action):
         if action == 0:
@@ -1668,16 +1725,37 @@ class GameApp:
                                     os.remove(MODEL_PATH)
                                 self.agent = DQNAgent()
 
+                elif self.screen_mode == "chest":
+                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        if not self.chest_opened and self.chest_button_rect.collidepoint(event.pos):
+                            self.chest_reward = random.randint(100, 500)
+                            self.profile.gold += self.chest_reward
+                            self.profile.save()
+                            self.chest_opened = True
+                        elif self.chest_opened and self.chest_back_rect.collidepoint(event.pos):
+                            self.screen_mode = "lobby"
+
                 elif self.screen_mode in ("play", "watch"):
                     if event.type == pygame.KEYDOWN:
-                        if event.key == pygame.K_ESCAPE:
+                        # 對戰結束後不接受 ESC/R 快捷退出，必須使用畫面上的兩個按鈕。
+                        if self.env.done:
+                            pass
+                        elif event.key == pygame.K_ESCAPE:
                             self.screen_mode = "lobby"
                         elif event.key == pygame.K_r:
                             self._start_match(self.screen_mode)
                         elif self.screen_mode == "play" and event.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
                             self.selected_hand_slot = event.key - pygame.K_1
 
-                    elif self.screen_mode == "play" and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    elif self.env.done and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        if getattr(self, "end_replay_rect", pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
+                            self._start_match(self.screen_mode)
+                        elif getattr(self, "end_exit_rect", pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
+                            self.chest_opened = False
+                            self.chest_reward = 0
+                            self.screen_mode = "chest"
+
+                    elif self.screen_mode == "play" and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and not self.env.done:
                         mx, my = event.pos
                         hit_card = False
                         for r, i in getattr(self, "hand_rects", []):
@@ -1690,7 +1768,7 @@ class GameApp:
                             if self.env.play_card(0, self.selected_hand_slot, mx, my):
                                 self.selected_hand_slot = None
 
-                    elif self.screen_mode == "play" and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                    elif self.screen_mode == "play" and not self.env.done and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                         if self.dragging_card and self.selected_hand_slot is not None:
                             mx, my = event.pos
                             if ARENA_TOP < my < ARENA_BOTTOM:
@@ -1707,6 +1785,8 @@ class GameApp:
                 self.draw_deck_builder()
             elif self.screen_mode == "ai_lab":
                 self.draw_ai_lab()
+            elif self.screen_mode == "chest":
+                self.draw_chest_screen()
             elif self.screen_mode in ("play", "watch"):
                 if not self.env.done:
                     self.ai_timer += dt
